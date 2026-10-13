@@ -35,7 +35,7 @@ HIGHLIGHT_COLUMNS = [
     "ReferralManagerCode", "Brand", "QuoteNumber", "QuoteDate",
     "Customer Number/ID", "Company", "Address", "City", "State", "ZipCode",
     "Country", "FirstName", "LastName", "ContactEmail", "item_id", "item_desc", "Quantity",
-    "Unit Price", "TotalSales", "PDF",
+    "Unit Price", "TotalSales", "manufacturer_Name", "PDF",
 ]
 
 BRAND = "Alcorn Industrial Inc"
@@ -221,7 +221,10 @@ def _extract_address_blocks(page):
         y_bottom = sold_lbl["bottom"] + 120
 
     y_top = sold_lbl["bottom"]
-    x_mid = (sold_lbl["x1"] + ship_lbl["x0"]) / 2
+    # Divide the two boxes at the left edge of the Ship To box (just left of
+    # its label), not halfway between the labels — a long Sold To line runs
+    # past the halfway point and its last words would be read as Ship To.
+    x_mid = ship_lbl["x0"] - 3
 
     sold_words = [
         w for w in words
@@ -606,6 +609,23 @@ def _parse_address_lines(lines, sold_company=None):
     return result
 
 
+def _split_manufacturer(item_id):
+    """If an item number is a manufacturer code followed by a space and the
+    part number ("3M 048011-27747", "MAR 096822"), return the manufacturer
+    ("3M", "MAR"). The item number itself is left untouched. Returns ""
+    when there's no space (B71354D, ALD-6J, TT1-804TX7), when the first word
+    has no letters, or when the first word is MISC."""
+    parts = item_id.split(None, 1)
+    if len(parts) < 2:
+        return ""
+    first = parts[0]
+    if not any(c.isalpha() for c in first):
+        return ""
+    if first.upper() == "MISC":
+        return ""
+    return first
+
+
 def _extract_line_items(page):
     """Find the item table's data row (a single tall, multi-line-wrapped
     row holding all line items) to get true column x-boundaries, then
@@ -717,6 +737,7 @@ def _extract_line_items(page):
             continue  # skip stray/duplicate header rows
         items.append({
             "item_id": _clean(row.get("item_number", "")),
+            "manufacturer_Name": _split_manufacturer(_clean(row.get("item_number", ""))),
             "item_desc": _clean(row.get("description", "")),
             "Quantity": _clean(qty),
             "Unit Price": _clean(row.get("unit_price", "")),
