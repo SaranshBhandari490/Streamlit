@@ -8,6 +8,7 @@ columns populated.
 """
 
 import re
+from difflib import SequenceMatcher
 from collections import defaultdict
 from datetime import datetime
 import pdfplumber
@@ -236,7 +237,9 @@ def _extract_address_blocks(page):
     sold_lines = [_row_text(r) for r in sorted(sold_rows, key=lambda r: r["top"])]
     ship_lines = [_row_text(r) for r in sorted(ship_rows, key=lambda r: r["top"])]
 
-    return _parse_address_lines(sold_lines), _parse_address_lines(ship_lines)
+    sold = _parse_address_lines(sold_lines)
+    ship = _parse_address_lines(ship_lines, sold_company=sold.get("Company", ""))
+    return sold, ship
 
 
 EMAIL_RE = re.compile(r"^\S+@\S+\.\S+$")
@@ -381,11 +384,38 @@ NOTE_PHRASES = (
 )
 
 
+# Shipping/handling instructions that sometimes sit inside the address block,
+# e.g. "***SKID ORDERS SHIP DAYTON FRT COL****".
+NOTE_REGEXES = (
+    re.compile(r"\*{2,}"),
+    re.compile(r"\bfrt\b", re.IGNORECASE),
+    re.compile(r"\bfreight\b", re.IGNORECASE),
+    re.compile(r"\bskid", re.IGNORECASE),
+    re.compile(r"\bship\b", re.IGNORECASE),
+)
+
+
 def _is_note_line(line):
-    """True if a line reads like a delivery instruction/note rather than
-    an actual company name, e.g. 'DEL BY JC' or 'JIM COX WILL DELIVER'."""
+    """True if a line reads like a delivery/shipping instruction rather than
+    part of an address or a company name, e.g. 'DEL BY JC' or
+    '***SKID ORDERS SHIP DAYTON FRT COL****'."""
     low = line.strip().lower()
-    return any(phrase in low for phrase in NOTE_PHRASES)
+    if any(phrase in low for phrase in NOTE_PHRASES):
+        return True
+    return any(rx.search(line) for rx in NOTE_REGEXES)
+
+
+COMPANY_WORDS = {
+    "inc", "llc", "ltd", "corp", "corporation", "co", "company", "mfg",
+    "manufacturing", "industries", "incorporated", "lp", "llp", "gmbh",
+}
+
+
+def _looks_like_company(line):
+    """True if a line reads like a company name (ends in Inc, LLC, Corp,
+    Mfg, etc.), e.g. 'Aisin USA Mfg., Inc.'."""
+    tokens = [t.strip(",.").lower() for t in line.split()]
+    return bool(tokens) and tokens[-1] in COMPANY_WORDS
 
 
 def _is_address_like(line):
@@ -436,6 +466,8 @@ def _strip_leading_notes(lines):
             kept_leading.append(l)  # always keep Attn: lines
         elif _is_note_line(l):
             continue  # known note phrase — drop
+        elif _looks_like_company(l):
+            continue  # a second company-name line, not part of the street address
         elif l.strip().lower() in rest_lower:
             continue  # exact duplicate of a later line — drop
         else:
@@ -444,7 +476,40 @@ def _strip_leading_notes(lines):
     return kept_leading + lines[first_addr_idx:]
 
 
-def _parse_address_lines(lines):
+def _norm_name(text):
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9]+", " ", text.lower())).strip()
+
+
+def _name_similarity(a, b):
+    """0..1 similarity between two company names (ignores case/punctuation;
+    treats one name containing the other as a near-exact match)."""
+    a, b = _norm_name(a), _norm_name(b)
+    if not a or not b:
+        return 0.0
+    shorter, longer = sorted((a, b), key=len)
+    if len(shorter) >= 6 and shorter in longer:
+        return 0.95
+    return SequenceMatcher(None, a, b).ratio()
+
+
+def _best_company_match(lines, sold_company, threshold=0.75):
+    """Index of the Ship To line that best resembles the Sold To company
+    name, or None if nothing resembles it. Emails, notes, Attn lines and
+    anything that looks like an address are never candidates."""
+    if not sold_company:
+        return None
+    best_idx, best_score = None, 0.0
+    for i, l in enumerate(lines):
+        if (_is_email_line(l) or _is_note_line(l) or _is_address_like(l)
+                or l.lower().startswith("attn") or CITY_STATE_ZIP_RE.match(l)):
+            continue
+        score = _name_similarity(l, sold_company)
+        if score > best_score:
+            best_idx, best_score = i, score
+    return best_idx if best_score >= threshold else None
+
+
+def _parse_address_lines(lines, sold_company=None):
     """Company name is the first line that isn't an email address (order
     of company/email isn't always consistent between quotes). Remaining
     non-email lines: optional Attn:, address line(s), 'City, ST ZIP' line,
@@ -470,8 +535,17 @@ def _parse_address_lines(lines):
         result["Company"] = lines[0]
         rest = lines[1:]
     else:
-        result["Company"] = lines[company_idx]
-        rest = lines[:company_idx] + lines[company_idx + 1:]
+        # If a Ship To line resembles the Sold To company name, that's the
+        # company (e.g. Ship To lists "Aisin Manufactuing" then
+        # "Aisin USA Mfg., Inc." and Sold To is "Aisin USA Mfg., Inc.").
+        # Name lines above it are variants of the name, not address.
+        match_idx = _best_company_match(lines, sold_company)
+        if match_idx is not None:
+            result["Company"] = lines[match_idx]
+            rest = lines[match_idx + 1:]
+        else:
+            result["Company"] = lines[company_idx]
+            rest = lines[:company_idx] + lines[company_idx + 1:]
 
     # emails elsewhere in the block (e.g. a contact email) aren't part of
     # the address — drop them before building Address/City/State/Zip.
@@ -508,7 +582,9 @@ def _parse_address_lines(lines):
         result["ZipCode"] = _normalize_zip(m.group("zip"))
 
         addr_lines = [
-            l for l in rest[:csz_idx] if not l.lower().startswith("attn")
+            l for l in rest[:csz_idx]
+            if not l.lower().startswith("attn")
+            and not (_is_note_line(l) and not _is_address_like(l))
         ]
         result["Address"] = _proper_case(" ".join(addr_lines))
 
@@ -520,7 +596,11 @@ def _parse_address_lines(lines):
             result["Country"] = "USA"
     else:
         # fallback: no clean city/state/zip match found
-        addr_lines = [l for l in rest if not l.lower().startswith("attn")]
+        addr_lines = [
+            l for l in rest
+            if not l.lower().startswith("attn")
+            and not (_is_note_line(l) and not _is_address_like(l))
+        ]
         result["Address"] = _proper_case(" ".join(addr_lines))
 
     return result
