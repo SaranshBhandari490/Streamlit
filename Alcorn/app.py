@@ -13,7 +13,7 @@ st.set_page_config(page_title="Alcorn Quote → Excel", layout="wide")
 
 st.title("Alcorn Quotation PDF → Excel")
 st.write(
-    "Upload one or more Alcorn quotation PDFs.\n Each will be parsed and "
+    "Upload one or more Alcorn quotation PDFs. Each will be parsed and "
     "appended as rows into a single Excel file matching your export "
     "template. Only the fields that exist on the PDF "
     "(highlighted in yellow, same as your sample) are filled in — "
