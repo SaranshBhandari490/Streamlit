@@ -15,9 +15,9 @@ st.title("Alcorn Quotation PDF → Excel")
 st.write(
     "Upload one or more Alcorn quotation PDFs. Each will be parsed and "
     "appended as rows into a single Excel file matching your export "
-    "template (57 columns). Only the fields that exist on the PDF "
+    "template. Only the fields that exist on the PDF "
     "(highlighted in yellow, same as your sample) are filled in — "
-    "everything else is left blank for you to complete."
+    "everything else is left blank."
 )
 
 st.caption(f"Parser version: {PARSER_VERSION}  |  pdfplumber {pdfplumber.__version__}  |  file: {quote_parser.__file__}")
