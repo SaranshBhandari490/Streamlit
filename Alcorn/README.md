@@ -2,7 +2,7 @@
 
 A Streamlit app that lets you upload one or more Alcorn quotation PDFs and
 downloads a single combined Excel file shaped like your export template
-(57 columns), with the 19 auto-fillable fields populated and highlighted
+(57 columns), with the 20 auto-fillable fields populated and highlighted
 in yellow, same as your sample.
 
 ## Auto-filled columns
