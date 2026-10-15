@@ -405,7 +405,8 @@ def _parse_combined_address_line(line):
 
 NOTE_PHRASES = (
     "will deliver", "del by", "deliver by", "attn", "c/o",
-    "call before", "call ahead", "please call", "delivery instructions",
+    "call before", "call ahead", "please call", "delivery instructions"
+    "contact", "contact:",
 )
 
 
