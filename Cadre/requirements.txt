@@ -1,5 +1,0 @@
-streamlit
-extract-msg
-pdfplumber
-pandas
-openpyxl
