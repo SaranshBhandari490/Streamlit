@@ -1,17 +1,6 @@
 # Cadre Quote Emails → Excel
 
-A Streamlit app that takes Cadre quote emails (`.msg`), reads the quote PDF attached to each
-one, and downloads a single combined Excel file in the client's 68-column template. The 20
-green columns are filled; all other columns are left blank.
-
-## Run it
-```
-pip install -r requirements.txt
-streamlit run cadre_app.py
-```
-Upload one or more `.msg` files (multi-select works), check the preview (all 68 columns, no
-index column), then click **Download Excel file** or **Download CSV (UTF-8)**. Make sure no file named `random.py` sits in the project folder,
-because it breaks Python's own `random` module.
+Upload one or more `.msg` files (multi-select works)
 
 ## Where each column comes from
 | Column | Source |
