@@ -1,0 +1,7 @@
+streamlit
+extract-msg
+openpyxl
+pillow
+pypdf
+reportlab
+beautifulsoup4
